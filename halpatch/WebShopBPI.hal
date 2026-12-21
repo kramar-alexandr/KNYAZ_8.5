@@ -378,6 +378,14 @@ begin
 		end;
 		delLastComaInArea(resarea);
 		AddTextToArea("]",resarea);
+		// BPI Ukraine - KramarAlexandr - 2026-12-21: the point has a sales plan today -> Paymaster shows plan / % / bonus by plan
+		if(planf)then begin
+		  AddTextToArea(",\"plan\":{",resarea);
+		  addParamToJSONArea("DayPlan",NormalizeStrToJson(dayplan),resarea);
+		  addParamToJSONArea("CapPct",NormalizeStrToJson(SPr.CapPct),resarea);
+		  delLastComaInArea(resarea);
+		  AddTextToArea("}",resarea);
+		end;
 		AddTextToArea("}",resarea);
 	
 	
