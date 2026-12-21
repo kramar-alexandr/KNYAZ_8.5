@@ -1,0 +1,144 @@
+// Sales plans of points (SalesPlanVc): record actions.
+// BPI Ukraine - KramarAlexandr - 2026-12-21
+SetLangMode(LangRussian,"RUS",2);
+
+external procedure SalesPlanFillDays(var record SalesPlanVc);
+external procedure SalesPlanSumup(var record SalesPlanVc);
+
+global
+function LongInt SalesPlanVcRecordDefaults(var record SalesPlanVc SPr,record SalesPlanVc SP2r,LongInt stat,LongInt long4)
+begin
+  LongInt res;
+
+  res = 0;
+  SPr.StartDate = CurrentDate;
+  SPr.DailySalary = 1000;
+  SPr.StaffQty = 1;
+  SPr.CapPct = 150;
+  SalesPlanFillDays(SPr);
+  SalesPlanSumup(SPr);
+  SalesPlanVcRecordDefaults = res;
+  return;
+end;
+
+global
+function LongInt SalesPlanVcRecordDuplicate(var record SalesPlanVc SPr,record SalesPlanVc SP2r,LongInt stat,LongInt long4)
+begin
+  LongInt res;
+
+  res = 0;
+  SPr.StartDate = CurrentDate;
+  SalesPlanVcRecordDuplicate = res;
+  return;
+end;
+
+global
+function LongInt SalesPlanVcRecordCheck(var record SalesPlanVc SPr,record SalesPlanVc SP2r,LongInt stat,LongInt long4)
+begin
+  LongInt res;
+  record UserVc Userr;
+  record PLDefVc PLDr;
+  row SalesPlanVc SPrw;
+  Integer i,rwcnt;
+  val totpct;
+
+  res = 0;
+  if (blank(SPr.Code)) then begin
+    RecordCheckError(1058,"",-1,"Code");
+    res = -1;
+    goto LSalesPlanVcRecordCheck;
+  end;
+  Userr.Code = SPr.Code;
+  if (ReadFirstMain(Userr,1,true)==false) then begin
+    RecordCheckError(0,"Нет такой точки (пользователя): " & SPr.Code,-1,"Code");
+    res = -1;
+    goto LSalesPlanVcRecordCheck;
+  end;
+  if (blankdate(SPr.StartDate)) then begin
+    RecordCheckError(1058,"",-1,"StartDate");
+    res = -1;
+    goto LSalesPlanVcRecordCheck;
+  end;
+  if (SPr.DailyPlan<=0) then begin
+    RecordCheckError(0,"Укажите дневной план",-1,"DailyPlan");
+    res = -1;
+    goto LSalesPlanVcRecordCheck;
+  end;
+  if (SPr.DailySalary<0) then begin
+    RecordCheckError(0,"Ставка не может быть отрицательной",-1,"DailySalary");
+    res = -1;
+    goto LSalesPlanVcRecordCheck;
+  end;
+  if (SPr.StaffQty<=0) then begin
+    RecordCheckError(0,"Укажите количество человек в смену",-1,"StaffQty");
+    res = -1;
+    goto LSalesPlanVcRecordCheck;
+  end;
+  if (nonblank(SPr.LowPLCode)) then begin
+    PLDr.Code = SPr.LowPLCode;
+    if (ReadFirstMain(PLDr,1,true)==false) then begin
+      RecordCheckError(0,"Нет такого прейскуранта: " & SPr.LowPLCode,-1,"LowPLCode");
+      res = -1;
+      goto LSalesPlanVcRecordCheck;
+    end;
+  end;
+  if (nonblank(SPr.HighPLCode)) then begin
+    PLDr.Code = SPr.HighPLCode;
+    if (ReadFirstMain(PLDr,1,true)==false) then begin
+      RecordCheckError(0,"Нет такого прейскуранта: " & SPr.HighPLCode,-1,"HighPLCode");
+      res = -1;
+      goto LSalesPlanVcRecordCheck;
+    end;
+  end;
+  rwcnt = MatRowCnt(SPr);
+  if (rwcnt!=7) then begin
+    RecordCheckError(0,"В матрице должно быть 7 строк: понедельник ... воскресенье",-1,"DayPct");
+    res = -1;
+    goto LSalesPlanVcRecordCheck;
+  end;
+  totpct = 0;
+  for (i=0;i<rwcnt;i=i+1) begin
+    MatRowGet(SPr,i,SPrw);
+    if (SPrw.DayNr!=i+1) then begin
+      RecordCheckError(0,"Нарушен порядок дней недели в матрице, создайте план заново",i,"DayPct");
+      res = -1;
+      goto LSalesPlanVcRecordCheck;
+    end;
+    if (SPrw.DayPct<0) then begin
+      RecordCheckError(0,"Процент дня не может быть отрицательным",i,"DayPct");
+      res = -1;
+      goto LSalesPlanVcRecordCheck;
+    end;
+    totpct = totpct + SPrw.DayPct;
+  end;
+  if (totpct<699.99 or totpct>700.01) then begin
+    RecordCheckError(0,"Сумма % по дням недели должна быть 700, сейчас " & ValToString(totpct,M4Val,"",".",0),-1,"DayPct");
+    res = -1;
+    goto LSalesPlanVcRecordCheck;
+  end;
+LSalesPlanVcRecordCheck:;
+  SalesPlanVcRecordCheck = res;
+  return;
+end;
+
+global
+updating function LongInt SalesPlanVcRecordSave(var record SalesPlanVc SPr,record SalesPlanVc SP2r,LongInt stat,LongInt long4)
+begin
+  LongInt res;
+
+  res = 0;
+  SalesPlanSumup(SPr);
+  SalesPlanVcRecordSave = res;
+  return;
+end;
+
+global
+updating function LongInt SalesPlanVcRecordUpdate(var record SalesPlanVc SPr,record SalesPlanVc SP2r,LongInt stat,LongInt long4)
+begin
+  LongInt res;
+
+  res = 0;
+  SalesPlanSumup(SPr);
+  SalesPlanVcRecordUpdate = res;
+  return;
+end;

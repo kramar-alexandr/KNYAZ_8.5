@@ -1,0 +1,188 @@
+// Sales plans of points (SalesPlanVc): common helpers.
+// BPI Ukraine - KramarAlexandr - 2026-12-21
+SetLangMode(LangRussian,"RUS",2);
+
+external function roundmode SetRoundModeD(Integer);
+
+global
+function string 20 SalesPlanDayName(Integer daynr)
+begin
+  string 20 res;
+
+  switch (daynr) begin
+    case 1: res = "Понедельник";
+    case 2: res = "Вторник";
+    case 3: res = "Среда";
+    case 4: res = "Четверг";
+    case 5: res = "Пятница";
+    case 6: res = "Суббота";
+    case 7: res = "Воскресенье";
+  end;
+  SalesPlanDayName = res;
+  return;
+end;
+
+// Fills an empty matrix with 7 rows Monday..Sunday, 100% each.
+global
+procedure SalesPlanFillDays(var record SalesPlanVc SPr)
+begin
+  row SalesPlanVc SPrw;
+  Integer i;
+
+  if (MatRowCnt(SPr)==0) then begin
+    for (i=1;i<=7;i=i+1) begin
+      ClearRow(SPr,SPrw,1);
+      SPrw.DayNr = i;
+      SPrw.DayName = SalesPlanDayName(i);
+      SPrw.DayPct = 100;
+      MatRowPut(SPr,i-1,SPrw);
+    end;
+  end;
+  return;
+end;
+
+// Recalculates the plan of every weekday and the sum of weekday %.
+global
+procedure SalesPlanSumup(var record SalesPlanVc SPr)
+begin
+  row SalesPlanVc SPrw;
+  Integer i,rwcnt;
+  val totpct;
+
+  totpct = 0;
+  rwcnt = MatRowCnt(SPr);
+  for (i=0;i<rwcnt;i=i+1) begin
+    MatRowGet(SPr,i,SPrw);
+    SPrw.DayName = SalesPlanDayName(SPrw.DayNr);
+    SPrw.DayPlan = Round(SPr.DailyPlan*SPrw.DayPct/100,SetRoundModeD(0));
+    MatRowPut(SPr,i,SPrw);
+    totpct = totpct + SPrw.DayPct;
+  end;
+  SPr.TotPct = totpct;
+  return;
+end;
+
+// Finds the plan of a point valid on date d (the last record with StartDate <= d)
+// and the plan of that weekday. Returns false if the point has no plan on that date.
+global
+function Boolean SalesPlanForDate(string pointcode,Date d,var record SalesPlanVc SPr,var val dayplan)
+begin
+  Boolean res;
+  row SalesPlanVc SPrw;
+  Integer i,rwcnt,daynr;
+
+  res = false;
+  dayplan = 0;
+  if (blank(pointcode) or blankdate(d)) then begin
+    goto LSalesPlanForDate;
+  end;
+  SPr.Code = pointcode;
+  SPr.StartDate = d;
+  if (ReadLastMain(SPr,2,false)==false) then begin
+    goto LSalesPlanForDate;
+  end;
+  if (SPr.Code!=pointcode) then begin
+    goto LSalesPlanForDate;
+  end;
+  res = true;
+  daynr = GetDateID(d);
+  rwcnt = MatRowCnt(SPr);
+  for (i=0;i<rwcnt;i=i+1) begin
+    MatRowGet(SPr,i,SPrw);
+    if (SPrw.DayNr==daynr) then begin
+      dayplan = SPrw.DayPlan;
+    end;
+  end;
+LSalesPlanForDate:;
+  SalesPlanForDate = res;
+  return;
+end;
+
+// Price of an item in a price list (PLVc.ExVatPrice). Returns false (price 0) if the item is not in the list.
+global
+function Boolean SalesPlanPLPrice(string plcode,string artcode,var val price)
+begin
+  Boolean res;
+  record PLVc PLr;
+
+  res = false;
+  price = 0;
+  if (nonblank(plcode) and nonblank(artcode)) then begin
+    PLr.PLCode = plcode;
+    PLr.ArtCode = artcode;
+    if (ReadFirstMain(PLr,2,true)) then begin
+      price = PLr.ExVatPrice;
+      res = true;
+    end;
+  end;
+  SalesPlanPLPrice = res;
+  return;
+end;
+
+// Seller bonus of a day invoice by the sales plan of its point (IVr.Location).
+// Returns false and changes nothing if the point has no plan on date d: the old per-block bonus stays.
+// Revenue up to the day plan earns the "low" price list (LowPLCode) per block, revenue above the plan
+// the "high" list (HighPLCode), revenue above CapPct % of the plan earns nothing (CapPct 0 = no cap).
+// The split is proportional to revenue, so the order of the rows does not matter.
+// Blank LowPLCode -> oldplcode (the point's old bonus list); blank HighPLCode or item missing there -> low price.
+// Row bonus -> IVrw.BasePriceB2, total -> totbonus.
+global
+function Boolean SalesPlanDayBonus(var record IVVc IVr,Date d,val revenue,string oldplcode,var val totbonus)
+begin
+  Boolean res,lowf;
+  record SalesPlanVc SPr;
+  row IVVc IVrw;
+  Integer i,rwcnt;
+  val dayplan,capsum,lowk,highk,lowprice,highprice;
+  string 20 lowpl,highpl;
+
+  res = false;
+  totbonus = 0;
+  if (SalesPlanForDate(IVr.Location,d,SPr,dayplan)==false) then begin
+    goto LSalesPlanDayBonus;
+  end;
+  res = true;
+  lowpl = SPr.LowPLCode;
+  if (blank(lowpl)) then begin
+    lowpl = oldplcode;
+  end;
+  highpl = SPr.HighPLCode;
+  if (blank(highpl)) then begin
+    highpl = lowpl;
+  end;
+  lowk = 1;
+  highk = 0;
+  if (revenue>dayplan) then begin
+    if (dayplan<=0) then begin
+      lowk = 0;
+      highk = 1;
+    end else begin
+      capsum = revenue;
+      if (SPr.CapPct>0) then begin
+        capsum = dayplan*SPr.CapPct/100;
+        if (capsum<dayplan) then begin
+          capsum = dayplan;
+        end;
+        if (capsum>revenue) then begin
+          capsum = revenue;
+        end;
+      end;
+      lowk = dayplan/revenue;
+      highk = (capsum-dayplan)/revenue;
+    end;
+  end;
+  rwcnt = MatRowCnt(IVr);
+  for (i=0;i<rwcnt;i=i+1) begin
+    MatRowGet(IVr,i,IVrw);
+    lowf = SalesPlanPLPrice(lowpl,IVrw.ArtCode,lowprice);
+    if (SalesPlanPLPrice(highpl,IVrw.ArtCode,highprice)==false) then begin
+      highprice = lowprice;
+    end;
+    IVrw.BasePriceB2 = Round(IVrw.Quant*(lowprice*lowk + highprice*highk),SetRoundModeD(2));
+    MatRowPut(IVr,i,IVrw);
+    totbonus = totbonus + IVrw.BasePriceB2;
+  end;
+LSalesPlanDayBonus:;
+  SalesPlanDayBonus = res;
+  return;
+end;

@@ -641,3 +641,55 @@ begin
 
   EndWindow;
 end;
+
+// Sales plans of points (SalesPlanVc). BPI Ukraine - KramarAlexandr - 2026-12-21
+window SalesPlanLClass:1
+  wtag("language","RUS"), wtag("product","*"), wtag("productcode","*"), wtag("device","computer")
+begin
+  WindowBegin("Планы продавцов",SalesPlanLClass,CGmlist,-);
+  SetWRect(20,80,720,300);
+  Sizeable(-1,-1,0,0);
+  SpawnClass(SalesPlanDClass);
+  UseView(SalesPlanVc);
+  RecordList(4,17,-21,-39);
+  RlColKey(4,4,"Точка",Code,false,Code);
+  RlCol(100,100,"Название",Name,false);
+  RlColKey(290,290,"Действует с",StartDate,false,StartDate);
+  RlCol(-330,-330,"План в день",DailyPlan,true);
+  RlCol(-250,-250,"Ставка",DailySalary,true);
+  RlCol(-200,-200,"Чел.",StaffQty,true);
+  RlCol(-170,-170,"До плана",LowPLCode,false);
+  RlCol(-90,-90,"Сверх плана",HighPLCode,false);
+  SearchField("Поиск");
+  EndWindow;
+end;
+
+window SalesPlanDClass:1
+  wtag("language","RUS"), wtag("product","*"), wtag("productcode","*"), wtag("device","computer")
+begin
+  real h,h2,v,vm,vs;
+
+  WindowBegin("План продавцов",SalesPlanDClass,CGview,-);
+  SetWRect(20,80,620,420);
+  Sizeable(-1,-1,0,0);
+  UseView(SalesPlanVc);
+  vs = 20; h = 140; h2 = 440;
+  EditField(h,vm=(v=6),90,"Точка",Normal,Code,false,UserSClass);
+  EditField(h2,v,90,"Действует с",Normal,StartDate,false,PasteCurDate);
+  EditField(h,v+=vs,-20,"Название",Normal,Name,false,0);
+  EditField(h,vm=(v+=vs+6),90,"План в день, грн",Normal,DailyPlan,false,0);
+  EditField(h,v+=vs,90,"Ставка на чел., грн",Normal,DailySalary,false,0);
+  EditField(h,v+=vs,90,"Человек в смену",Normal,StaffQty,false,0);
+  EditField(h2,v=vm,90,"Бонус до плана",Normal,LowPLCode,false,PLDefSClass);
+  EditField(h2,v+=vs,90,"Бонус сверх плана",Normal,HighPLCode,false,PLDefSClass);
+  EditField(h2,v+=vs,90,"Потолок, % плана",Normal,CapPct,false,0);
+  EditField(h,v+=vs,-20,"Комментарий",Normal,Comment,false,0);
+  EditField(h2,v+=vs,90,"Сумма % по дням",ViewOnly,TotPct,false,0);
+  v = v + vs + 6;
+  MatrixBegin(10,v,400,-11,-,7);
+  MatColTL(1,10,"День недели",0,-1,ViewOnly,-1,DayName,false,0);
+  MatCol(1,170,"% плана",0,DayPct,true,0);
+  MatColTL(1,260,"План дня",0,-1,ViewOnly,-1,DayPlan,true,0);
+  EndMatrix;
+  EndWindow;
+end;

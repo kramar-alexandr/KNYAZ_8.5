@@ -246,6 +246,36 @@ BlockBegin(DaySessionBlock,-,"DaySessionBlock");
   RecordField(DaySessionEndTime,M4Time,0,0);
 EndBlock;
 
+// Sales plans of points: daily plan, weekday %, salary per shift, bonus price lists.
+// One record per point and start date; the plan is valid until the next record of the point.
+// BPI Ukraine - KramarAlexandr - 2026-12-21
+RecordBegin(SalesPlanVc,-,"salesplan1");
+  RecordField(Code,M4Code,10,UserVc);         // point = UserVc.Code
+  RecordField(StartDate,M4Date,0,0);          // valid from
+  RecordField(Name,M4Str,60,0);               // point name, copied from UserVc
+  RecordField(DailyPlan,M4Val,0,0);           // base daily plan, UAH (100%)
+  RecordField(DailySalary,M4Val,0,0);         // salary per shift per person, UAH
+  RecordField(StaffQty,M4Int,0,0);            // people per shift
+  RecordField(LowPLCode,M4Code,20,PLDefVc);   // bonus per block up to the plan
+  RecordField(HighPLCode,M4Code,20,PLDefVc);  // bonus per block above the plan
+  RecordField(CapPct,M4Val,0,0);              // daily pay cap, % of plan
+  RecordField(TotPct,M4Val,0,0);              // sum of weekday %, normally 700
+  RecordField(Comment,M4Str,200,0);
+  RecordField(Math,M4Matrix,0,0);
+  ArrayBegin(Math,-,1);
+    ArrayField(DayNr,M4Int,0,0);              // 1 = Monday ... 7 = Sunday (GetDateID)
+    ArrayField(DayName,M4Str,20,0);
+    ArrayField(DayPct,M4Val,0,0);             // % of the base daily plan
+    ArrayField(DayPlan,M4Val,0,0);            // plan of the day, UAH = DailyPlan*DayPct/100
+  EndArray;
+  MainKeyBegin(Code,0);
+  KeySegment(Code);
+  KeySegment(StartDate);
+  KeyBegin(StartDate);
+  KeySegment(StartDate);
+  KeySegment(Code);
+EndRecord;
+
 return;
 end;
 

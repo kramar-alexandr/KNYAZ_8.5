@@ -17,6 +17,9 @@ external function roundmode SetRoundModeD(Integer);
 external function Boolean StockTakeVc_PasteArtCode(var record StockTakeVc,Integer,Integer,var string);
 external procedure ShowRedirectHtml(string,boolean);
 external function string 255 NormalizeStrToJson(string);
+external function Boolean SalesPlanForDate(string,Date,var record SalesPlanVc,var val);
+external function Boolean SalesPlanPLPrice(string,string,var val);
+external function Boolean SalesPlanDayBonus(var record IVVc,Date,val,string,var val);
 
 
 global
@@ -239,6 +242,10 @@ begin
 	record PLVc PLr;
 	val price, Inst, bonusprice;
 	boolean saldf;
+	record SalesPlanVc SPr;
+	boolean planf, pricef;
+	val dayplan, bonuspricehigh;
+	string 20 lowpl, highpl;
 
   logtext(0,"WebGetInventStat start");
 
@@ -261,6 +268,24 @@ begin
 	end;
 	BonusUSr.Code = location;
 	readfirstmain(BonusUSr,1,true);
+	// BPI Ukraine - KramarAlexandr - 2026-12-21: sales plan of the point for today -> its bonus price lists
+	planf = false;
+	if(nonblank(location) and location!="UNOST1")then begin
+	  planf = SalesPlanForDate(location,CurrentDate,SPr,dayplan);
+	  if(planf)then begin
+	    lowpl = SPr.LowPLCode;
+	    if(blank(lowpl))then begin
+	      lowpl = "BONUS";
+	      if(nonblank(BonusUSr.BunusPLCode))then begin
+	        lowpl = BonusUSr.BunusPLCode;
+	      end;
+	    end;
+	    highpl = SPr.HighPLCode;
+	    if(blank(highpl))then begin
+	      highpl = lowpl;
+	    end;
+	  end;
+	end;
 	logtext(0,"WebGetInventStat " & location);
 	if(nonblank(location))then begin
 		
@@ -325,6 +350,13 @@ begin
                 bonusprice = PLr.ExVatPrice;
               end;
 						end;
+						bonuspricehigh = bonusprice;
+						if(planf)then begin
+						  pricef = SalesPlanPLPrice(lowpl,INr.Code,bonusprice);
+						  if(SalesPlanPLPrice(highpl,INr.Code,bonuspricehigh)==false)then begin
+						    bonuspricehigh = bonusprice;
+						  end;
+						end;
 						
 						AddTextToArea("{",resarea);
 						addParamToJSONArea("ArtCode",NormalizeStrToJson(INr.Code),resarea);
@@ -336,6 +368,7 @@ begin
 						end;
 						addParamToJSONArea("Price",NormalizeStrToJson(price),resarea);
 						addParamToJSONArea("BonusPrice",NormalizeStrToJson(bonusprice),resarea);
+						addParamToJSONArea("BonusPriceHigh",NormalizeStrToJson(bonuspricehigh),resarea);
 						addParamToJSONArea("InMove",NormalizeStrToJson(moveQuant[INr.Code]),resarea);
 						delLastComaInArea(resarea);
 						AddTextToArea("},",resarea);
@@ -620,6 +653,8 @@ begin
 	val sum,fsum;
 	record LocationVc Locr;
 	record PLVc PLr;
+	val plbonus;
+	string 20 oldplcode;
 	
 	logtext(0,"WebSendInvent start");
 	
@@ -709,6 +744,17 @@ begin
 		if(OKFlag!="true")then begin
       IVr.Sum4 = sum;
 	  end;	
+		// BPI Ukraine - KramarAlexandr - 2026-12-21: the point has a sales plan (SalesPlanVc) for today ->
+		// bonus by the plan (low / high price list, cap); no plan -> the old per-block bonus computed above stays
+		if(IVr.Location!="UNOST1")then begin
+		  oldplcode = "BONUS";
+		  if(nonblank(BonusUSr.BunusPLCode))then begin
+		    oldplcode = BonusUSr.BunusPLCode;
+		  end;
+		  if(SalesPlanDayBonus(IVr,CurrentDate,IVr.Sum4,oldplcode,plbonus))then begin
+		    IVr.TotBonus = plbonus;
+		  end;
+		end;
 		
 		if(IVr.SerNr>-1)then begin
 			OKFlag = JSONGet(jsonobj,"DoneFlag");

@@ -1,0 +1,176 @@
+// Sales plan fulfilment per point for the Telegram bot (knyaz-bot: morning report to BOSS).
+// GET /WebGetSalesPlanStat.hal?key=<key>&daysback=1
+//   key      - must equal the first line of the file salesplan.key in the ERP server folder
+//              (no file or a key shorter than 16 chars = access denied: port 1080 is open to the internet)
+//   daysback - report day = today - daysback, default 1 (yesterday); 0 = today so far
+// Only points that have a plan (SalesPlanVc) on the report day are listed.
+// BPI Ukraine - KramarAlexandr - 2026-12-21
+SetLangMode(LangRussian,"RUS",2);
+
+external function Boolean SalesPlanForDate(string,Date,var record SalesPlanVc,var val);
+external function string 255 NormalizeStrToJson(string);
+external function roundmode SetRoundModeD(Integer);
+
+function string 30 SPStatNum(val v)
+begin
+  string 30 res;
+
+  res = ValToString(Round(v,SetRoundModeD(0)),M4Val,"",".",0);
+  if (blank(res)) then begin
+    res = "0";
+  end;
+  SPStatNum = res;
+  return;
+end;
+
+function Boolean SPStatKeyOK(string key)
+begin
+  Boolean res;
+  area keyarea;
+  string 100 filekey,c;
+  LongInt i,alen;
+
+  res = false;
+  AddFileToArea("salesplan.key",keyarea,false);
+  alen = GetAreaLength(keyarea);
+  if (alen>100) then begin
+    alen = 100;
+  end;
+  for (i=0;i<alen;i=i+1) begin
+    c = GetStringFromArea(keyarea,i,1);
+    if (asc(c)<=32) then begin
+      goto LSPStatKeyOKRead;
+    end;
+    filekey = filekey & c;
+  end;
+LSPStatKeyOKRead:;
+  if (len(filekey)>=16) then begin
+    if (filekey==key) then begin
+      res = true;
+    end;
+  end;
+  SPStatKeyOK = res;
+  return;
+end;
+
+global webpublic procedure WebGetSalesPlanStat()
+begin
+  area resarea;
+  record IVVc IVr;
+  record SalesPlanVc SPr;
+  record SalesPlanVc PSPr;
+  record UserVc USr;
+  vector val factd;
+  vector val factm;
+  vector val bonusd;
+  vector Integer invd;
+  vector Integer okd;
+  array string 20 codes;
+  Integer ncodes,i,daysback;
+  Date d,mstart,dd;
+  Boolean TrHs,testf,firstf;
+  val dayplan,mplan,dplan;
+  string 20 lastcode,pcode;
+  string 100 pname;
+
+  logtext(0,"WebGetSalesPlanStat start");
+  WebSetContentType("application/json; charset=UTF-8");
+  SetCompany(9,false);
+  if (SPStatKeyOK(WebGetArg("key"))==false) then begin
+    logtext(0,"WebGetSalesPlanStat access denied " & WebRemoteIPAddress);
+    WebOutString("{\"result\":\"error\",\"error\":\"access denied\"}");
+    goto LWebGetSalesPlanStat;
+  end;
+  daysback = 1;
+  if (nonblank(WebGetArg("daysback"))) then begin
+    daysback = StringToInt(WebGetArg("daysback"));
+  end;
+  if (daysback<0) then begin
+    daysback = 0;
+  end;
+  d = AddDay(CurrentDate,-daysback);
+  mstart = AddDay(d,1-GetDay(d));
+
+  // revenue of retail day invoices: month to date and the report day
+  IVr.InvDate = mstart;
+  TrHs = true;
+  while (LoopKey("InvDate",IVr,1,TrHs)) begin
+    if (IVr.InvDate>d) then begin
+      TrHs = false;
+    end;
+    if (TrHs) then begin
+      testf = true;
+      if (IVr.CustCode!="NONAME") then begin testf = false; end;
+      if (IVr.InvType!=2) then begin testf = false; end;
+      if (IVr.Invalid!=0) then begin testf = false; end;
+      if (blank(IVr.Location)) then begin testf = false; end;
+      if (testf) then begin
+        factm[IVr.Location] = factm[IVr.Location] + IVr.Sum4;
+        if (IVr.InvDate==d) then begin
+          factd[IVr.Location] = factd[IVr.Location] + IVr.Sum4;
+          bonusd[IVr.Location] = bonusd[IVr.Location] + IVr.TotBonus;
+          invd[IVr.Location] = invd[IVr.Location] + 1;
+          if (IVr.OKFlag!=0) then begin
+            okd[IVr.Location] = okd[IVr.Location] + 1;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  // points that have plans
+  ncodes = 0;
+  lastcode = "";
+  while (LoopMain(SPr,1,true)) begin
+    if (SPr.Code!=lastcode) then begin
+      lastcode = SPr.Code;
+      codes[ncodes] = SPr.Code;
+      ncodes = ncodes + 1;
+    end;
+  end;
+
+  AddTextToArea("{\"result\":\"ok\",\"date\":\"" & DateToString(d,"YYYY-MM-DD") & "\",",resarea);
+  AddTextToArea("\"dayid\":" & GetDateID(d) & ",",resarea);
+  AddTextToArea("\"monthstart\":\"" & DateToString(mstart,"YYYY-MM-DD") & "\",\"points\":[",resarea);
+  firstf = true;
+  for (i=0;i<ncodes;i=i+1) begin
+    pcode = codes[i];
+    if (SalesPlanForDate(pcode,d,PSPr,dayplan)) then begin
+      mplan = 0;
+      dd = mstart;
+      while (dd<=d) begin
+        if (SalesPlanForDate(pcode,dd,SPr,dplan)) then begin
+          mplan = mplan + dplan;
+        end;
+        dd = AddDay(dd,1);
+      end;
+      pname = PSPr.Name;
+      if (blank(pname)) then begin
+        USr.Code = pcode;
+        if (ReadFirstMain(USr,1,true)) then begin
+          pname = USr.Name;
+        end;
+      end;
+      if (firstf==false) then begin
+        AddTextToArea(",",resarea);
+      end;
+      firstf = false;
+      AddTextToArea("{\"code\":\"" & NormalizeStrToJson(pcode) & "\",",resarea);
+      AddTextToArea("\"name\":\"" & NormalizeStrToJson(pname) & "\",",resarea);
+      AddTextToArea("\"plan\":" & SPStatNum(dayplan) & ",",resarea);
+      AddTextToArea("\"fact\":" & SPStatNum(factd[pcode]) & ",",resarea);
+      AddTextToArea("\"bonus\":" & SPStatNum(bonusd[pcode]) & ",",resarea);
+      AddTextToArea("\"invoices\":" & invd[pcode] & ",",resarea);
+      AddTextToArea("\"closed\":" & okd[pcode] & ",",resarea);
+      AddTextToArea("\"mplan\":" & SPStatNum(mplan) & ",",resarea);
+      AddTextToArea("\"mfact\":" & SPStatNum(factm[pcode]) & ",",resarea);
+      AddTextToArea("\"staff\":" & PSPr.StaffQty & ",",resarea);
+      AddTextToArea("\"salary\":" & SPStatNum(PSPr.DailySalary) & "}",resarea);
+    end;
+  end;
+  AddTextToArea("]}",resarea);
+  WebOutArea2(resarea);
+LWebGetSalesPlanStat:;
+  logtext(0,"WebGetSalesPlanStat end");
+  return;
+end;

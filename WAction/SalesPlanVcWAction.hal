@@ -1,0 +1,82 @@
+// Sales plans of points (SalesPlanVc): card window actions.
+// BPI Ukraine - KramarAlexandr - 2026-12-21
+SetLangMode(LangRussian,"RUS",2);
+
+external procedure SalesPlanSumup(var record SalesPlanVc);
+external function Boolean SalesPlanForDate(string,Date,var record SalesPlanVc,var val);
+
+// Point code entered: copy the name from UserVc. For a new empty plan copy the settings
+// and the weekday % from the plan of the point valid on the start date.
+function Boolean SalesPlanDClassCodeEFAfter(Integer wn,Integer changed)
+begin
+  Boolean res;
+  record SalesPlanVc SPr;
+  record SalesPlanVc PrevSPr;
+  record UserVc Userr;
+  row SalesPlanVc SPrw;
+  Integer i,rwcnt;
+  val dayplan;
+
+  if (changed!=0) then begin
+    res = true;
+    DeselectWindow(wn,false);
+    GetWindowRecord(wn,SPr);
+    Userr.Code = SPr.Code;
+    if (ReadFirstMain(Userr,1,true)) then begin
+      SPr.Name = Userr.Name;
+    end;
+    if (SPr.DailyPlan==0) then begin
+      if (SalesPlanForDate(SPr.Code,SPr.StartDate,PrevSPr,dayplan)) then begin
+        SPr.DailyPlan = PrevSPr.DailyPlan;
+        SPr.DailySalary = PrevSPr.DailySalary;
+        SPr.StaffQty = PrevSPr.StaffQty;
+        SPr.LowPLCode = PrevSPr.LowPLCode;
+        SPr.HighPLCode = PrevSPr.HighPLCode;
+        SPr.CapPct = PrevSPr.CapPct;
+        rwcnt = MatRowCnt(SPr);
+        for (i=rwcnt-1;i>=0;i=i-1) begin
+          MatRowDelete(SPr,i);
+        end;
+        rwcnt = MatRowCnt(PrevSPr);
+        for (i=0;i<rwcnt;i=i+1) begin
+          MatRowGet(PrevSPr,i,SPrw);
+          MatRowPut(SPr,i,SPrw);
+        end;
+      end;
+    end;
+    SalesPlanSumup(SPr);
+    PutWindowRecord(wn,SPr);
+  end;
+  SalesPlanDClassCodeEFAfter = res;
+  return;
+end;
+
+function Boolean SalesPlanDClassSumupEFAfter(Integer wn,Integer changed)
+begin
+  Boolean res;
+  record SalesPlanVc SPr;
+
+  if (changed!=0) then begin
+    res = true;
+    DeselectWindow(wn,false);
+    GetWindowRecord(wn,SPr);
+    SalesPlanSumup(SPr);
+    PutWindowRecord(wn,SPr);
+  end;
+  SalesPlanDClassSumupEFAfter = res;
+  return;
+end;
+
+global
+function Boolean SalesPlanDClassAfterEditField(Integer wn,string fieldname,Integer fn,Integer rownr,Integer changed)
+begin
+  Boolean res;
+
+  switch (fieldname) begin
+    case "Code": res = SalesPlanDClassCodeEFAfter(wn,changed);
+    case "DailyPlan": res = SalesPlanDClassSumupEFAfter(wn,changed);
+    case "DayPct": res = SalesPlanDClassSumupEFAfter(wn,changed);
+  end;
+  SalesPlanDClassAfterEditField = res;
+  return;
+end;
